@@ -1,0 +1,219 @@
+name: Create release
+run-name: ${{ inputs.version != '' && format('Create release {0}', inputs.version) || format('Create {0} release', inputs.version_type) }}
+
+# Run from Actions → Create release → Run workflow on 1.x. It:
+#   1. lints and tests the plugin,
+#   2. computes the next version (or takes the one given) and writes it to the plugin header, the
+#      WATCHTOWER_APM_VERSION constant and the readme.txt Stable tag,
+#   3. adds a changelog entry to readme.txt from the commits since the previous release,
+#   4. commits "Bump version to vX.Y.Z", tags vX.Y.Z and pushes both to 1.x,
+#   5. builds watchtower-apm-X.Y.Z.zip and publishes a GitHub release with the zip attached.
+#
+# A version with a pre-release suffix (1.1.0-beta.1) is published as a GitHub pre-release.
+# Pushing uses the DEPLOY_KEY secret when it is set (needed once 1.x is protected), otherwise
+# GITHUB_TOKEN. Only GitHub-owned actions and shivammathur/setup-php are used, plus the gh CLI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_type:
+        description: "Version type (ignored when a version is given)"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: "Exact version instead, e.g. 1.1.0-beta.1 (optional)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Exit early if not on 1.x
+        if: github.ref != 'refs/heads/1.x'
+        run: |
+          echo "::error::Releases are created from 1.x only."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: 1.x
+          fetch-depth: 0
+          persist-credentials: true
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.4"
+          ini-values: error_reporting=E_ALL, display_errors=On
+          tools: none
+          coverage: none
+
+      - name: Lint and test
+        run: |
+          find . -name '*.php' -not -path './build/*' -not -path './vendor/*' -print0 \
+            | xargs -0 -n 1 php -l > /dev/null
+          php tests/run.php
+
+      - name: Compute version
+        id: version
+        env:
+          VERSION_TYPE: ${{ inputs.version_type }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          current=$(sed -n -E "s/^define\('WATCHTOWER_APM_VERSION', '([^']+)'\);/\1/p" watchtower-apm.php)
+          pattern='^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$'
+          if [[ ! $current =~ $pattern ]]; then
+            echo "::error::watchtower-apm.php has no valid version: '$current'"
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}; patch=${BASH_REMATCH[3]}; pre=${BASH_REMATCH[4]}
+
+          if [[ -n "$VERSION_INPUT" ]]; then
+            next="${VERSION_INPUT#v}"
+            if [[ ! $next =~ $pattern ]]; then
+              echo "::error::Not a version: '$VERSION_INPUT'"
+              exit 1
+            fi
+          elif [[ -n "$pre" ]]; then
+            # From a pre-release, the next release is the version it was a pre-release of.
+            case "$VERSION_TYPE" in
+              major) if (( minor != 0 || patch != 0 )); then major=$((major + 1)); fi; minor=0; patch=0 ;;
+              minor) if (( patch != 0 )); then minor=$((minor + 1)); fi; patch=0 ;;
+              patch) ;;
+            esac
+            next="$major.$minor.$patch"
+          else
+            case "$VERSION_TYPE" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+            esac
+            next="$major.$minor.$patch"
+          fi
+
+          if [[ "$next" == "$current" ]]; then
+            echo "::error::The plugin is already at $current."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$next" >/dev/null; then
+            echo "::error::Tag v$next already exists."
+            exit 1
+          fi
+
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+          echo "Was $current, now $next (previous tag: ${previous:-none})"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          if [[ "$next" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set version
+        run: bin/set-version.sh "${{ steps.version.outputs.version }}"
+
+      - name: Update changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          if [[ -n "$PREVIOUS" ]]; then
+            range="$PREVIOUS..HEAD"
+          else
+            # No release tag yet: the commits since the Stable tag last changed.
+            since=$(git log -1 --format=%H -G '^Stable tag:' HEAD -- readme.txt)
+            range="${since:+$since..}HEAD"
+          fi
+          git log --no-merges --format='%s' "$range" \
+            | grep -v -E '^Bump version to ' > "$RUNNER_TEMP/changes.txt" || true
+          cat "$RUNNER_TEMP/changes.txt"
+
+          python3 - <<'PY'
+          import os
+          version = os.environ["VERSION"]
+          changes = [line.strip() for line in open(os.path.join(os.environ["RUNNER_TEMP"], "changes.txt"), encoding="utf-8") if line.strip()]
+          if not changes:
+              changes = ["Maintenance release."]
+          entry = f"= {version} =\n" + "".join(f"* {change}\n" for change in changes) + "\n"
+          text = open("readme.txt", encoding="utf-8").read()
+          head = "== Changelog ==\n\n"
+          if head not in text:
+              text = text.rstrip("\n") + "\n\n" + head
+          text = text.replace(head, head + entry, 1)
+          open("readme.txt", "w", encoding="utf-8").write(text)
+          PY
+          sed -n '/^== Changelog ==/,$p' readme.txt | head -20
+
+      - name: Build zip
+        id: build
+        run: echo "zip=$(bin/build-zip.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          args=(-f tag_name="v$VERSION" -f target_commitish=1.x)
+          if [[ -n "$PREVIOUS" ]]; then
+            args+=(-f previous_tag_name="$PREVIOUS")
+          fi
+          {
+            gh api "repos/${{ github.repository }}/releases/generate-notes" "${args[@]}" --jq .body
+            echo
+            echo "### Install"
+            echo
+            echo "Download \`watchtower-apm-$VERSION.zip\` below and upload it in **Plugins → Add New → Upload Plugin**. See the [documentation](https://watchtowers.cloud/docs/wordpress)."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Commit, tag and push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add watchtower-apm.php readme.txt
+          git commit -m "Bump version to v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push origin HEAD:1.x "v$VERSION"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          if [[ "$PRERELEASE" == "true" ]]; then
+            flags=(--prerelease)
+          else
+            flags=(--latest)
+          fi
+          gh release create "v$VERSION" "$ZIP" \
+            --repo "${{ github.repository }}" \
+            --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag \
+            "${flags[@]}"

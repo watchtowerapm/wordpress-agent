@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - 1.x
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
+
+    name: Test [PHP ${{ matrix.php }}]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          ini-values: error_reporting=E_ALL, display_errors=On
+          tools: none
+          coverage: none
+
+      - name: Lint PHP files
+        run: |
+          find . -name '*.php' -not -path './build/*' -not -path './vendor/*' -print0 \
+            | xargs -0 -n 1 php -l > /dev/null
+
+      - name: Run tests
+        run: php tests/run.php
+
+  build:
+    runs-on: ubuntu-latest
+    name: Build plugin zip
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build zip
+        id: build
+        run: echo "zip=$(bin/build-zip.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Check zip contents
+        env:
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          unzip -Z1 "$ZIP" | tee "$RUNNER_TEMP/contents.txt"
+          if grep -v '^watchtower-apm/' "$RUNNER_TEMP/contents.txt"; then
+            echo "::error::Every file must be inside the watchtower-apm/ folder."
+            exit 1
+          fi
+          for required in watchtower-apm/watchtower-apm.php watchtower-apm/uninstall.php watchtower-apm/readme.txt watchtower-apm/src/Plugin.php; do
+            grep -qx "$required" "$RUNNER_TEMP/contents.txt" || { echo "::error::Missing $required"; exit 1; }
+          done
+          if grep -E '^watchtower-apm/(tests|bin|build|\.github)/|^watchtower-apm/(README\.md|\.distignore|\.gitignore)$' "$RUNNER_TEMP/contents.txt"; then
+            echo "::error::Development files must not ship."
+            exit 1
+          fi
+
+      - name: Upload zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watchtower-apm-zip
+          path: ${{ steps.build.outputs.zip }}
+          if-no-files-found: error
+          retention-days: 14

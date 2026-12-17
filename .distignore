@@ -1,0 +1,23 @@
+# Files and folders left out of the distributable zip (bin/build-zip.sh).
+# One rsync pattern per line; a leading slash anchors it to the repository root.
+/.git
+/.github
+/.gitignore
+/.gitattributes
+/.distignore
+/bin
+/build
+/tests
+/README.md
+/CHANGELOG.md
+/composer.json
+/composer.lock
+/vendor
+/phpunit.xml
+/phpunit.xml.dist
+.DS_Store
+Thumbs.db
+*.zip
+*.log
+*.swp
+*~
