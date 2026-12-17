@@ -1,29 +1,25 @@
 # Watchtower APM for WordPress
 
-Server monitoring for WordPress and WooCommerce. It sends requests, queries, errors, outgoing calls and WP-Cron runs straight to Watchtower's ingest, so it works on shared hosting without the Laravel agent. New code, not derived from the Laravel agent; it only speaks the same wire format (`worker-service/internal/consumer/record.go`).
+Server monitoring for WordPress and WooCommerce with [Watchtower](https://watchtowers.cloud): slow pages, database queries, errors, outgoing calls and WP-Cron runs, each traced to the plugin or theme behind it.
 
-`readme.txt` is the wordpress.org readme: what users see, including every setting and constant.
+It runs inside WordPress itself, so it works on shared hosting: no server software to install and nothing running in the background.
 
-## How it works
+## Install
 
-| Part | File |
-|---|---|
-| Starts first, through a must-use loader written on activation | `src/Lifecycle.php` |
-| Decides sampling, wires everything | `src/Plugin.php` |
-| One execution per request or cron run; builds records | `src/Recorder.php`, `src/Execution.php` |
-| Queries via `SAVEQUERIES` + `log_query_custom_data`, no `db.php` | `src/Sensors/Queries.php` |
-| Warnings (as logs), fatals and uncaught exceptions (read from PHP's own fatal error at shutdown, no exception handler) | `src/Sensors/Errors.php` |
-| Outgoing HTTP via `http_request_args` / `http_api_debug` | `src/Sensors/Http.php` |
-| WP-Cron runs wrapped with first/last callbacks | `src/Sensors/Cron.php` |
-| Plugin/theme from file paths (`component`) | `src/Attribution.php` |
-| Readable routes (`/product/{product}`, REST patterns) | `src/Route.php` |
-| Cleaning on the site: SQL, text, URLs, headers, fields | `src/Redactor.php` |
-| Local buffer: append per request, segments, size/age limits | `src/Buffer.php` |
-| Sign-in (`/api/agent-auth`), gzip batches, back-off, pause | `src/Sender.php` |
-| Settings: default < screen < panel < constant; privacy only stricter from the panel | `src/Settings.php` |
-| Settings screen and Site Health | `src/Admin.php` |
+1. Create a WordPress app in the [Watchtower panel](https://app.watchtowers.cloud) and copy its environment token.
+2. Upload the plugin zip in **Plugins → Add New → Upload Plugin** and activate it.
+3. Paste the token in **Settings → Watchtower**.
 
-Records carry one field the worker doesn't know yet, `component`. The worker drops unknown keys today, so nothing breaks; the panel shows plugin names once the worker stores it (plan §8).
+Settings, sampling, privacy options and `wp-config.php` constants are described in [`readme.txt`](readme.txt) and in the [documentation](https://watchtowers.cloud/docs/wordpress).
+
+## Requirements
+
+- WordPress 6.2 or newer
+- PHP 7.4 or newer
+
+## Privacy
+
+Data is cleaned on your site before it is sent: values in SQL become `?`, query-string values, cookies and authorization headers are hidden, and emails, phone numbers, card numbers and secrets are removed from messages. Nothing is sent until you enter a token.
 
 ## Tests
 
@@ -31,4 +27,6 @@ Records carry one field the worker doesn't know yet, `component`. The worker dro
 docker run --rm --network none -v "$PWD":/p:ro -w /p --entrypoint php php:8.2-cli tests/run.php
 ```
 
-`tests/run.php` needs nothing but PHP: unit tests for cleaning, settings, routes, traces, attribution, the buffer (including parallel writers when `pcntl` is there) and the sender against a fake platform. `tests/fake-ingest.php` is a fake platform and ingest for a real WordPress in containers (`php -S 0.0.0.0:8080 fake-ingest.php`, behaviour from `/data/mode.json`).
+## License
+
+GPL v2 or later.

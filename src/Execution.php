@@ -52,13 +52,13 @@ final class Execution
         return self::dashed($hex);
     }
 
-    /** 32 hex digits as a UUID, as tracing-contract.md §2 says. */
+    /** 32 hex digits as a UUID, as W3C Trace Context uses them. */
     public static function dashed(string $hex): string
     {
         return substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20, 12);
     }
 
-    /** The trace from a valid W3C traceparent header, or null (tracing-contract.md §1). */
+    /** The trace from a valid W3C traceparent header, or null. */
     public static function traceFromHeader(?string $header): ?string
     {
         if (! is_string($header) || ! preg_match('/^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/', trim($header), $m)) {
