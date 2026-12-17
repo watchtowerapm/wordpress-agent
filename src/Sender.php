@@ -309,7 +309,7 @@ final class Sender
                 'unauthorized_until' => null,
             ];
 
-            // Old platforms don't send settings: keep what we had then.
+            // A response without settings keeps the ones we already have.
             if (array_key_exists('settings', $answer)) {
                 $changes['remote'] = is_array($answer['settings']) ? $answer['settings'] : [];
             }

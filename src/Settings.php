@@ -68,7 +68,7 @@ final class Settings
         'buffer_max_hours' => 'WATCHTOWER_BUFFER_MAX_HOURS',
     ];
 
-    /** Panel keys (as the platform sends them today) → our settings. */
+    /** Panel keys → our settings. */
     private const REMOTE = [
         'sampling.requests' => 'sample_requests',
         'sampling.exceptions' => 'sample_exceptions',
