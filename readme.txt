@@ -4,7 +4,7 @@ Tags: performance, monitoring, woocommerce, errors, cron
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.0-beta.1
+Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -77,6 +77,11 @@ Data waits on your site, up to 10 MB or 6 hours, and is sent once the connection
 Yes. Both can run together.
 
 == Changelog ==
+
+= 1.0.0 =
+* Add CI, release workflow and zip build
+* Expand the README
+* Rewrite the README for site owners
 
 = 1.0.0-beta.1 =
 * First beta.

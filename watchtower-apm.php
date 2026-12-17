@@ -3,7 +3,7 @@
  * Plugin Name:       Watchtower APM
  * Plugin URI:        https://watchtowers.cloud
  * Description:       Server monitoring for WordPress and WooCommerce: slow pages, database queries, errors, outgoing calls and cron, each traced to the plugin or theme behind it.
- * Version:           1.0.0-beta.1
+ * Version:           1.0.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Watchtower
@@ -22,7 +22,7 @@ if (defined('WATCHTOWER_APM_FILE')) {
     return;
 }
 
-define('WATCHTOWER_APM_VERSION', '1.0.0-beta.1');
+define('WATCHTOWER_APM_VERSION', '1.0.0');
 define('WATCHTOWER_APM_FILE', __FILE__);
 define('WATCHTOWER_APM_DIR', __DIR__);
 
