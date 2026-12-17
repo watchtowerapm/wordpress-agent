@@ -79,9 +79,14 @@ Yes. Both can run together.
 == Changelog ==
 
 = 1.0.0 =
-* Add CI, release workflow and zip build
-* Expand the README
-* Rewrite the README for site owners
+* First stable release.
+* Requests, REST routes, admin screens and admin-ajax calls, with readable route names and time per stage.
+* Database queries with their duration and the plugin or theme that ran them, without a db.php drop-in.
+* Fatal errors, uncaught exceptions and database errors with stack traces; PHP warnings and deprecations as logs.
+* Outgoing HTTP calls and WP-Cron runs, each traced to the plugin behind it.
+* Optional browser script for real page views, load times and JavaScript errors, cached pages included.
+* Sampling, privacy and filtering settings on the settings screen, in the Watchtower panel or in wp-config.php.
+* Site Health check, and safe behaviour when Watchtower can't be reached: data waits on the site and is sent later.
 
 = 1.0.0-beta.1 =
 * First beta.
